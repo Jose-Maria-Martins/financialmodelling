@@ -27,13 +27,14 @@ def load_data():
     return prices, s.load_rf(s.START, s.END)
 
 
-def line_chart(data, colors, y_title, y_format, tip_format):
+def line_chart(data, colors, y_title, y_format, tip_format, log=False):
     long = data.rename_axis("Date").reset_index().melt("Date", var_name="Portfolio", value_name="Value")
     scale = alt.Scale(domain=list(data.columns), range=[colors[c] for c in data.columns])
     nearest = alt.selection_point(nearest=True, on="pointerover", fields=["Date"], empty=False)
+    y_scale = alt.Scale(type="log", nice=False) if log else alt.Undefined
     base = alt.Chart(long).encode(
         x=alt.X("Date:T", title=None),
-        y=alt.Y("Value:Q", title=y_title, axis=alt.Axis(format=y_format)),
+        y=alt.Y("Value:Q", title=y_title, axis=alt.Axis(format=y_format), scale=y_scale),
         color=alt.Color("Portfolio:N", scale=scale, legend=alt.Legend(orient="top", title=None)),
         tooltip=[alt.Tooltip("Date:T", format="%b %Y"), "Portfolio:N",
                  alt.Tooltip("Value:Q", title=y_title, format=tip_format)])
@@ -82,6 +83,8 @@ side.header("Assumptions")
 top_n = side.slider("Number of ETFs held", 1, len(s.TICKERS), s.TOP_N)
 short = side.slider("First lookback (months)", 1, 12, s.LOOKBACK[0])
 long = side.slider("Second lookback (months)", 1, 12, s.LOOKBACK[1])
+side.caption("The base case is 3/6 months (reasons in section 3 of the notebook). Other values are a robustness "
+             "check: picking the best one after seeing the results would be data snooping.")
 cash_filter = side.checkbox("Cash filter", s.ABS_FILTER,
                             help="A selected ETF with a negative score is replaced by T-bills.")
 cost_bps = side.slider("Transaction cost (bps per unit of turnover)", 0, 50, s.COST_BPS, step=5)
@@ -133,11 +136,12 @@ st.caption(f"{rets.index[0]:%b %Y} – {rets.index[-1]:%b %Y} ({len(rets)} month
            + ("**Notebook base case.**" if base_case else "Settings differ from the notebook base case."))
 
 # ---- Results ----
-st.subheader("Cumulative performance (value of $1 invested)")
+st.subheader("Cumulative performance (value of $1 invested, log scale)")
 wealth = s.cumulative_wealth(rets)
 for col, name in zip(st.columns(4), rets.columns):
     col.metric(name, f"${wealth[name].iloc[-1]:.2f}")
-st.altair_chart(line_chart(wealth, colors, "Value of $1 invested", "$.1f", "$.2f"), width="stretch")
+st.altair_chart(line_chart(wealth, colors, "Value of $1 invested", "$.1f", "$.2f", log=True),
+                width="stretch")
 
 st.subheader(f"Performance measures (benchmark: {bench_name})")
 perf = {name: s.performance_metrics(rets[name], rets[bench_name], rf) for name in rets.columns}
